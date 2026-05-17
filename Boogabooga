@@ -1,0 +1,211 @@
+-- БУГА БУГА: ПЛАВНАЯ KILL AURA (ПОЛНОСТЬЮ ЖИВУЧАЯ ПОСЛЕ СМЕРТИ)
+local player = game.Players.LocalPlayer
+local userInputService = game:GetService("UserInputService")
+local runService = game:GetService("RunService")
+
+-- НАСТРОЙКИ
+local settings = {
+    enabled = true,
+    range = 12,
+    toggleKey = Enum.KeyCode.K,
+    smoothness = 0.3
+}
+
+local waitingForKey = false
+local currentTarget = nil
+local character = nil
+local humanoidRootPart = nil
+
+-- ФУНКЦИЯ ОБНОВЛЕНИЯ UI
+local function updateUI(titleLabel)
+    if titleLabel then
+        if settings.enabled then
+            titleLabel.Text = "KILL AURA [ON]"
+            titleLabel.TextColor3 = Color3.fromRGB(100, 255, 100)
+        else
+            titleLabel.Text = "KILL AURA [OFF]"
+            titleLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+        end
+    end
+end
+
+-- ФУНКЦИЯ ПОИСКА БЛИЖАЙШЕГО
+local function getClosestTarget()
+    if not character or not humanoidRootPart then return nil end
+    local closest = nil
+    local shortestDist = settings.range
+    for _, target in pairs(game.Players:GetPlayers()) do
+        if target ~= player and target.Character and target.Character:FindFirstChild("HumanoidRootPart") then
+            local targetChar = target.Character
+            local humanoid = targetChar:FindFirstChild("Humanoid")
+            if humanoid and humanoid.Health > 0 then
+                local targetPos = targetChar.HumanoidRootPart.Position
+                local myPos = humanoidRootPart.Position
+                local dist = (myPos - targetPos).Magnitude
+                if dist < shortestDist then
+                    shortestDist = dist
+                    closest = target
+                end
+            end
+        end
+    end
+    return closest
+end
+
+-- ОСНОВНАЯ ЛОГИКА КИЛЛ АУРЫ
+local killAuraConnection = nil
+local function startKillAura()
+    if killAuraConnection then
+        killAuraConnection:Disconnect()
+        killAuraConnection = nil
+    end
+    
+    killAuraConnection = runService.RenderStepped:Connect(function()
+        if not settings.enabled then return end
+        if not character or not character.Parent or not humanoidRootPart or not humanoidRootPart.Parent then return end
+        
+        currentTarget = getClosestTarget()
+        
+        if currentTarget and currentTarget.Character and currentTarget.Character:FindFirstChild("HumanoidRootPart") then
+            local targetRoot = currentTarget.Character.HumanoidRootPart
+            local targetPos = targetRoot.Position
+            local myPos = humanoidRootPart.Position
+            local distance = (myPos - targetPos).Magnitude
+            
+            if distance <= settings.range then
+                -- Позиция за спиной цели
+                local targetCFrame = targetRoot.CFrame
+                local behindTarget = targetCFrame.Position - targetCFrame.LookVector * 3
+                
+                -- Плавное движение
+                local newPos = humanoidRootPart.Position:Lerp(behindTarget, settings.smoothness)
+                humanoidRootPart.CFrame = CFrame.new(newPos) * CFrame.Angles(0, (targetPos - myPos).Unit.X, 0)
+                
+                -- Атака
+                local tool = character:FindFirstChildOfClass("Tool")
+                if tool then
+                    tool:Activate()
+                else
+                    local damageEvent = game:GetService("ReplicatedStorage"):FindFirstChild("DamageEvent")
+                    if damageEvent then
+                        damageEvent:FireServer(targetRoot)
+                    end
+                end
+            end
+        end
+    end)
+end
+
+-- ПЕРЕСОЗДАНИЕ ПЕРСОНАЖА ПОСЛЕ СМЕРТИ
+local function onCharacterAdded(newChar)
+    character = newChar
+    humanoidRootPart = character:WaitForChild("HumanoidRootPart")
+    wait(0.3)
+    startKillAura()
+    print("Килл-аура перезапущена после смерти")
+end
+
+-- ЗАПУСК ПЕРВОНАЧАЛЬНЫЙ
+character = player.Character or player.CharacterAdded:wait()
+humanoidRootPart = character:WaitForChild("HumanoidRootPart")
+player.CharacterAdded:Connect(onCharacterAdded)
+startKillAura()
+
+-- UI (УДАЛЯЕМ СТАРЫЙ)
+if player.PlayerGui:FindFirstChild("KillAuraUI") then
+    player.PlayerGui:FindFirstChild("KillAuraUI"):Destroy()
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "KillAuraUI"
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 120, 0, 70)
+frame.Position = UDim2.new(0.02, 0, 0.8, 0)
+frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+frame.BackgroundTransparency = 0.2
+frame.BorderSizePixel = 1
+frame.BorderColor3 = Color3.fromRGB(255, 100, 100)
+frame.Active = true
+frame.Draggable = true
+frame.Parent = screenGui
+
+local title = Instance.new("TextLabel", frame)
+title.Size = UDim2.new(1, 0, 0, 20)
+title.Text = "KILL AURA [ON]"
+title.TextColor3 = Color3.fromRGB(100, 255, 100)
+title.BackgroundTransparency = 1
+title.TextSize = 11
+
+local rangeLabel = Instance.new("TextLabel", frame)
+rangeLabel.Size = UDim2.new(0.5, 0, 0, 15)
+rangeLabel.Position = UDim2.new(0, 0, 0, 22)
+rangeLabel.Text = "R: " .. settings.range
+rangeLabel.BackgroundTransparency = 1
+rangeLabel.TextColor3 = Color3.fromRGB(200,200,200)
+rangeLabel.TextSize = 10
+
+local rangeBox = Instance.new("TextBox", frame)
+rangeBox.Size = UDim2.new(0.4, 0, 0, 15)
+rangeBox.Position = UDim2.new(0.55, 0, 0, 22)
+rangeBox.Text = tostring(settings.range)
+rangeBox.BackgroundColor3 = Color3.fromRGB(50,50,50)
+rangeBox.TextColor3 = Color3.fromRGB(255,255,255)
+rangeBox.TextSize = 10
+
+local keyButton = Instance.new("TextButton", frame)
+keyButton.Size = UDim2.new(0.9, 0, 0, 18)
+keyButton.Position = UDim2.new(0.05, 0, 0, 42)
+keyButton.Text = "Key: " .. tostring(settings.toggleKey):gsub("Enum.KeyCode.", "")
+keyButton.BackgroundColor3 = Color3.fromRGB(60,60,60)
+keyButton.TextColor3 = Color3.fromRGB(255,255,255)
+keyButton.TextSize = 9
+
+-- ФУНКЦИЯ ПРИНУДИТЕЛЬНОГО ОБНОВЛЕНИЯ UI
+local function refreshUI()
+    updateUI(title)
+    keyButton.Text = "Key: " .. tostring(settings.toggleKey):gsub("Enum.KeyCode.", "")
+    rangeLabel.Text = "R: " .. settings.range
+    rangeBox.Text = tostring(settings.range)
+end
+
+-- ДАЛЬНОСТЬ
+rangeBox.FocusLost:Connect(function()
+    local num = tonumber(rangeBox.Text)
+    if num then
+        settings.range = num
+        rangeLabel.Text = "R: " .. num
+    else
+        rangeBox.Text = tostring(settings.range)
+    end
+end)
+
+-- КЕЙБИНД
+keyButton.MouseButton1Click:Connect(function()
+    waitingForKey = true
+    keyButton.Text = "Press key..."
+    keyButton.BackgroundColor3 = Color3.fromRGB(200,50,50)
+end)
+
+userInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    
+    if waitingForKey then
+        if input.KeyCode ~= Enum.KeyCode.Unknown then
+            settings.toggleKey = input.KeyCode
+            keyButton.Text = "Key: " .. tostring(settings.toggleKey):gsub("Enum.KeyCode.", "")
+            keyButton.BackgroundColor3 = Color3.fromRGB(60,60,60)
+            waitingForKey = false
+        end
+        return
+    end
+    
+    if input.KeyCode == settings.toggleKey then
+        settings.enabled = not settings.enabled
+        updateUI(title)
+    end
+end)
+
+refreshUI()
+print("Kill Aura загружена. Нажми " .. tostring(settings.toggleKey):gsub("Enum.KeyCode.", "") .. " для вкл/выкл. Скрипт выживает после смерти.")
